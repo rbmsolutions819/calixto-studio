@@ -2,6 +2,8 @@
 // Envía una notificación al celular de la administradora cada vez que alguien agenda,
 // aunque la app esté cerrada (Web Push). No necesita apps extra.
 //
+// Publicado en Cloudflare como Worker "calixto-avisos" (https://avisos.calixtostudiocr.com), KV "calixto-avisos" enlazado como AVISOS.
+// Si se cambia este archivo, hay que pegarlo de nuevo en Cloudflare → Workers → calixto-avisos → Edit code → Deploy.
 // Necesita: un espacio KV enlazado con el nombre AVISOS.
 // Las claves VAPID se crean solas la primera vez y se guardan en ese KV (nadie tiene que copiarlas).
 //
@@ -56,7 +58,7 @@ async function hmac(clave, datos) {
   const k = await crypto.subtle.importKey("raw", clave, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return new Uint8Array(await crypto.subtle.sign("HMAC", k, datos));
 }
-export async function cifrar(texto, p256dh, auth) {
+async function cifrar(texto, p256dh, auth) {
   const uaPub = deB64u(p256dh), secreto = deB64u(auth);
   const par = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const asPub = new Uint8Array(await crypto.subtle.exportKey("raw", par.publicKey));
