@@ -1452,15 +1452,18 @@ const h12 = h => h12m(aMin(h));
 const fechaLarga = f => { const d = deIso(f); return `${DIAS_L[d.getUTCDay()]} ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`; };
 let CIERRES = [];   // [{id, desde, hasta, motivo}] fechas YYYY-MM-DD, ambas incluidas
 const esParcial = c => c.ini != null && c.fin != null && c.fin > c.ini;
-const cierreDe = f => CIERRES.find(c => !esParcial(c) && f >= c.desde && f <= c.hasta);          // día completo
+const cierreDe = f => CIERRES.find(c => !esParcial(c) && f >= c.desde && f <= c.hasta) || (CERRADOS_BASE.includes(f) && !(f in ESPACIOS) ? { desde: f, hasta: f, motivo: "Sin espacios" } : undefined);          // día completo
 const cierresHoras = f => CIERRES.filter(c => esParcial(c) && f >= c.desde && f <= c.hasta);     // solo unas horas
 function restarHoras(turnos, f){
   let t = turnos;
   for (const c of cierresHoras(f)) t = t.flatMap(([a, b]) => c.fin <= a || c.ini >= b ? [[a, b]] : [[a, Math.max(a, c.ini)], [Math.min(b, c.fin), b]].filter(([x, y]) => y - x >= 30));
   return t;
 }
-let ESPACIOS = {};  // { "YYYY-MM-DD": [minutos de inicio] } horas fijas que la administradora define para un día
-const espaciosDe = f => { const l = ESPACIOS[f]; return Array.isArray(l) && l.length ? [...l].sort((a, b) => a - b) : null; };
+let ESPACIOS = {};  // { "YYYY-MM-DD": [minutos de inicio] } horas fijas que la administradora cambia desde su panel ([] = horario normal)
+// Horas que Mariana pasó para diciembre 2026 (si las cambia en el panel, manda lo del panel).
+const ESPACIOS_BASE = {"2026-11-30":[540,780,1020,1140],"2026-12-01":[600,780,900,1020,1170],"2026-12-02":[600,780,930,1050,1170],"2026-12-03":[540,720,900,1080,1200],"2026-12-04":[540,720,840,1020,1140],"2026-12-05":[480,600,720],"2026-12-06":[540,660,780],"2026-12-07":[660,840,1020,1200],"2026-12-08":[480,660,780,960,1080],"2026-12-09":[480,660,900,1020,1140],"2026-12-10":[540,720,900,1080,1200],"2026-12-11":[480,660,900,1020,1140],"2026-12-12":[480,600,750],"2026-12-13":[540,660],"2026-12-14":[660,840,1020,1200],"2026-12-15":[480,660,900,1020,1140],"2026-12-16":[540,720,900,1080,1200],"2026-12-17":[540,720,900,1080,1200],"2026-12-18":[480,660,780,960],"2026-12-19":[480,600,720],"2026-12-20":[540,660],"2026-12-21":[540,720,900,1080,1200],"2026-12-22":[480,600,780,900,1020,1140],"2026-12-23":[540,840,960,1080],"2026-12-24":[480,600,720],"2026-12-26":[540,660,780],"2026-12-28":[600,840,1020,1200],"2026-12-29":[540,720,900,1020,1200],"2026-12-30":[600,780,900,1080,1200],"2026-12-31":[480,630,750]};
+const CERRADOS_BASE = ["2026-12-25", "2026-12-27"];
+const espaciosDe = f => { const l = f in ESPACIOS ? ESPACIOS[f] : ESPACIOS_BASE[f]; return Array.isArray(l) && l.length ? [...l].sort((a, b) => a - b) : null; };
 const turnosDe = f => cierreDe(f) ? [] : espaciosDe(f) ? [[espaciosDe(f)[0], Math.min(1440, espaciosDe(f).at(-1) + 30)]] : restarHoras(turnosBase(f), f);
 const turnosBase = f => (HORARIO.find(h => h.dias.includes(deIso(f).getUTCDay())) || { turnos: [] }).turnos.map(t => [aMin(t[0]), aMin(t[1])]);
 const durTxt = d => d < 60 ? `${d} min` : d % 60 ? `${Math.floor(d / 60)} h ${d % 60} min` : d === 60 ? "1 hora" : `${d / 60} horas`;
@@ -1539,7 +1542,7 @@ const ReservasPrueba = (() => {
     async guardarComprobante(id, data){ const l = leer(); const c = l.find(x => x.id === id); if (!c) throw new Error("ejemplo"); c.comprobante = data; c.compFecha = Date.now(); guardar(l); },
     async marcarDeposito(id, v){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.deposito = v; guardar(l); } else throw new Error("ejemplo"); },
     async guardarTel(id, tel){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.tel = tel; guardar(l); } else throw new Error("ejemplo"); },
-    async guardarEspacios(f, horas){ if (horas.length) ESPACIOS[f] = horas; else delete ESPACIOS[f]; cierresCambiaron(); },
+    async guardarEspacios(f, horas){ ESPACIOS[f] = horas; cierresCambiaron(); },
     async guardarApuntes(id, txt){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.apuntes = txt; guardar(l); } else { const e = ejemplos().find(x => x.id === id); if (e) throw new Error("ejemplo"); } },
     encuestas(){ try { return JSON.parse(localStorage.getItem(KEY + "_enc") || "[]"); } catch { return []; } },
     async borrarEncuesta(id){ const l = this.encuestas().filter(e => e.id !== id); try { localStorage.setItem(KEY + "_enc", JSON.stringify(l)); } catch {} },
@@ -1599,7 +1602,7 @@ async function crearReservasFirebase(){
     async guardarComprobante(id, data){ await F.updateDoc(F.doc(db, "citas", id), { comprobante: data, compFecha: Date.now() }); },
     async marcarDeposito(id, v){ await F.updateDoc(F.doc(db, "citas", id), { deposito: v }); const c = citas.find(x => x.id === id); if (c) c.deposito = v; },
     async guardarTel(id, tel){ await F.updateDoc(F.doc(db, "citas", id), { tel }); const c = citas.find(x => x.id === id); if (c) c.tel = tel; },
-    async guardarEspacios(f, horas){ if (horas.length) await F.setDoc(F.doc(db, "espacios", f), { horas }); else await F.deleteDoc(F.doc(db, "espacios", f)); },
+    async guardarEspacios(f, horas){ await F.setDoc(F.doc(db, "espacios", f), { horas }); },
     async guardarApuntes(id, txt){ await F.updateDoc(F.doc(db, "citas", id), { apuntes: txt }); const c = citas.find(x => x.id === id); if (c) c.apuntes = txt; },
     async entrar(clave, email = NICOLE_EMAIL){ await A.signInWithEmailAndPassword(auth, email, clave); },
     async idToken(){ const u = auth.currentUser; return u ? u.getIdToken() : null; },
@@ -2621,7 +2624,7 @@ $("#nicole").addEventListener("click", async e => {
     else if (b.hasAttribute("data-esp-normal")) l = [];
     else { const v = $("#esp-hora").value; if (!/^\d{2}:\d{2}$/.test(v)) return; const m = aMin(v); if (m % 30) { toast("La hora tiene que ser en punto o y media."); return; } if (!l.includes(m)) l = [...l, m].sort((a, c) => a - c); }
     b.disabled = true;
-    try { await Reservas.guardarEspacios(f, l); ESPACIOS[f] = l; if (!l.length) delete ESPACIOS[f]; pintarNicole(); toast(l.length ? "Horas del día actualizadas" : "Este día vuelve al horario normal"); }
+    try { await Reservas.guardarEspacios(f, l); ESPACIOS[f] = l; pintarNicole(); toast(l.length ? "Horas del día actualizadas" : "Este día vuelve al horario normal"); }
     catch { b.disabled = false; toast("No se pudo guardar. Revisa tu conexión."); }
     return;
   }
