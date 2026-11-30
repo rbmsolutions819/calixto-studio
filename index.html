@@ -2499,6 +2499,92 @@ function pintarConfig(){
 }
 let nVista = "citas";
 let nNueva = { abierto:false };
+// ===== Imagen de espacios libres para historias de Instagram y WhatsApp =====
+let imgEsp = { abierto:false, rango:"semana", dur:120, imgs:[] };
+function rangoEsp(){
+  const hoy = deIso(iso(crAhora())); let a = hoy, b;
+  if (imgEsp.rango === "semana") b = masDias(hoy, 6);
+  else if (imgEsp.rango === "14") b = masDias(hoy, 13);
+  else if (imgEsp.rango === "mes") b = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 0));
+  else { a = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1)); b = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 2, 0)); }
+  const dias = []; for (let d = a; d <= b; d = masDias(d, 1)) dias.push(iso(d));
+  return dias;
+}
+function diasLibres(){
+  const oc = Reservas.ocupados ? Reservas.ocupados() : new Set();
+  return rangoEsp().map(f => {
+    if (!turnosDe(f).length) return null;
+    const l = inicios(f, imgEsp.dur, oc).filter(x => x.estado === "libre").map(x => x.ini);
+    const habia = inicios(f, imgEsp.dur, oc).length;
+    return habia ? { f, horas: l } : null;
+  }).filter(Boolean);
+}
+const horaCorta = m => { let a = Math.floor(m / 60), b = m % 60; const pm = a >= 12; a = a % 12 || 12; return `${a}${b ? ":" + String(b).padStart(2, "0") : ""} ${pm ? "pm" : "am"}`; };
+async function crearImagenesEsp(){
+  await document.fonts.load('600 80px "Cormorant Garamond"'); await document.fonts.load('400 30px Jost'); await document.fonts.load('500 30px Jost');
+  const logo = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = "img/logo.png"; });
+  const dias = diasLibres(), W = 1080, H = 1920, Y0 = 664, Y1 = 1590, ORO = "#c9a24a", ORO2 = "#e8cf8e", MARFIL = "#fdfcfa";
+  const medir = document.createElement("canvas").getContext("2d");
+  // repartir días en páginas según el alto de cada fila
+  const filaDe = d => { medir.font = '500 32px Jost'; let x = 0, lineas = 1; const maxW = 660;
+    for (const m of d.horas) { const w = medir.measureText(horaCorta(m)).width + 44; if (x + w > maxW) { lineas++; x = 0; } x += w + 12; }
+    return { ...d, alto: Math.max(96, 26 + lineas * 66) }; };
+  const filas = dias.map(filaDe);
+  const repartir = lim => { const ps = [[]]; let yy = Y0; for (const f of filas) { if (yy + f.alto > lim && ps.at(-1).length) { ps.push([]); yy = Y0; } ps.at(-1).push(f); yy += f.alto; } return ps; };
+  let pags = repartir(Y1);
+  if (pags.length > 1) { const tot = filas.reduce((t, f) => t + f.alto, 0), n = pags.length;
+    for (let lim = Y0 + tot / n; lim <= Y1; lim += 20) { const p = repartir(lim); if (p.length === n) { pags = p; break; } } }
+  const meses = [...new Set(dias.map(d => MESES[deIso(d.f).getUTCMonth()]))];
+  const out = [];
+  pags.forEach((pag, ip) => {
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0e0b08"); g.addColorStop(1, "#1d160d"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const rg = x.createRadialGradient(W / 2, 360, 40, W / 2, 360, 620); rg.addColorStop(0, "rgba(201,162,74,.28)"); rg.addColorStop(1, "rgba(201,162,74,0)"); x.fillStyle = rg; x.fillRect(0, 0, W, H);
+    x.strokeStyle = "rgba(201,162,74,.55)"; x.lineWidth = 2; x.strokeRect(40, 40, W - 80, H - 80);
+    if (logo) { x.save(); x.beginPath(); x.arc(W / 2, 330, 105, 0, 7); x.clip(); x.drawImage(logo, W / 2 - 105, 225, 210, 210); x.restore(); x.beginPath(); x.arc(W / 2, 330, 108, 0, 7); x.strokeStyle = ORO; x.lineWidth = 3; x.stroke(); }
+    x.textAlign = "center"; x.fillStyle = ORO2; x.font = '500 26px Jost'; x.letterSpacing = "8px"; x.fillText("CALIXTO STUDIO", W / 2, 488); x.letterSpacing = "0px";
+    x.fillStyle = MARFIL; x.font = '600 84px "Cormorant Garamond"'; x.fillText("Espacios disponibles", W / 2, 572);
+    x.fillStyle = ORO2; x.font = '300 32px Jost';
+    const pr = pag[0], ul = pag.at(-1), dA = deIso(pr.f), dB = deIso(ul.f);
+    x.fillText(dA.getUTCMonth() === dB.getUTCMonth() ? `${dA.getUTCDate()} al ${dB.getUTCDate()} de ${MESES[dB.getUTCMonth()]}` : `${dA.getUTCDate()} de ${MESES[dA.getUTCMonth()]} al ${dB.getUTCDate()} de ${MESES[dB.getUTCMonth()]}`, W / 2, 632);
+    let y = Y0 + 12;
+    for (const f of pag) {
+      const d = deIso(f.f);
+      x.textAlign = "left"; x.fillStyle = MARFIL; x.font = '600 46px "Cormorant Garamond"';
+      x.fillText(DIAS_L[d.getUTCDay()].replace(/^./, m => m.toUpperCase()), 90, y + 40);
+      x.fillStyle = ORO2; x.font = '400 26px Jost'; x.fillText(`${d.getUTCDate()} ${MES_C[d.getUTCMonth()]}`, 90, y + 76);
+      let cx = 330, cy = y + 12;
+      if (!f.horas.length) { x.fillStyle = "rgba(253,252,250,.45)"; x.font = 'italic 500 34px "Cormorant Garamond"'; x.fillText("Agotado", cx, cy + 40); }
+      for (const m of f.horas) {
+        x.font = '500 32px Jost'; const t = horaCorta(m), w = x.measureText(t).width + 44;
+        if (cx + w > 990) { cx = 330; cy += 66; }
+        x.beginPath(); x.roundRect(cx, cy, w, 54, 27); x.fillStyle = "rgba(201,162,74,.14)"; x.fill(); x.strokeStyle = ORO; x.lineWidth = 2; x.stroke();
+        x.fillStyle = MARFIL; x.textAlign = "center"; x.fillText(t, cx + w / 2, cy + 38); x.textAlign = "left"; cx += w + 12;
+      }
+      y += f.alto;
+      x.strokeStyle = "rgba(201,162,74,.22)"; x.lineWidth = 1; x.beginPath(); x.moveTo(90, y - 8); x.lineTo(W - 90, y - 8); x.stroke();
+    }
+    x.textAlign = "center"; x.fillStyle = MARFIL; x.font = '600 54px "Cormorant Garamond"'; x.fillText("Reserva tu cita", W / 2, 1680);
+    x.fillStyle = ORO2; x.font = '400 34px Jost'; x.fillText("calixtostudiocr.com", W / 2, 1734);
+    if (pags.length > 1) { x.fillStyle = "rgba(253,252,250,.5)"; x.font = '400 24px Jost'; x.fillText(`${ip + 1} de ${pags.length}`, W / 2, 1800); }
+    out.push(c.toDataURL("image/jpeg", 0.9));
+  });
+  return { imgs: out, dias: dias.length };
+}
+function panelImgEsp(){
+  if (!imgEsp.abierto) return `<button class="btn btn-linea" style="width:100%;color:var(--tinta);border-color:var(--oro);margin:6px 0 4px" data-imgesp-toggle>Imagen de espacios libres para historias</button>`;
+  return `<div class="cie-form" style="margin:12px 0">
+    <h4 style="font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:6px">Imagen de espacios libres</h4>
+    <p class="conf-nota" style="margin-bottom:10px">Crea una imagen con tus días y horas libres para subirla a tu historia de Instagram o tu estado de WhatsApp.</p>
+    <div class="campo"><select id="ie-rango">${[["semana","Próximos 7 días"],["14","Próximos 14 días"],["mes","Lo que queda de este mes"],["sig","Todo el mes siguiente"]].map(([v, t]) => `<option value="${v}"${imgEsp.rango === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>
+    <div class="campo"><select id="ie-dur">${[[60,"Citas de 1 hora"],[90,"Citas de 1 h 30 min"],[120,"Citas de 2 horas (pestañas)"],[150,"Citas de 2 h 30 min"]].map(([v, t]) => `<option value="${v}"${imgEsp.dur === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>
+    <div class="bloque"><button class="btn btn-oro" data-imgesp-crear>Crear imagen</button><button class="chip" style="justify-self:center" data-imgesp-toggle>Cerrar</button></div>
+    ${imgEsp.imgs.length ? `<div style="display:grid;gap:14px;margin-top:14px">${imgEsp.imgs.map((u, i) => `<div style="display:grid;gap:8px"><img src="${u}" alt="Espacios disponibles ${i + 1}" style="width:100%;border-radius:14px;box-shadow:0 6px 18px rgba(0,0,0,.18)">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn btn-oro" data-imgesp-compartir="${i}" data-red="ig">Historia de Instagram</button><button class="btn btn-oro" style="background:#25a35a;border-color:#25a35a;color:#fff" data-imgesp-compartir="${i}" data-red="wa">Estado de WhatsApp</button></div>
+      <button class="chip" style="justify-self:center" data-imgesp-bajar="${i}">Guardar en el celular</button></div>`).join("")}
+      <p class="conf-nota">Al tocar un botón se abre el menú de compartir de tu celular: elige <b>Instagram → Historia</b> o <b>WhatsApp → Mi estado</b>.</p></div>` : ""}
+  </div>`;
+}
 function formNuevaCita(){
   if (!nNueva.abierto) return `<button class="btn btn-linea" style="width:100%;color:var(--tinta);border-color:var(--oro);margin:12px 0 4px" data-nueva-toggle>+ Agregar cita a mano</button>`;
   const hoy = iso(crAhora());
@@ -2599,12 +2685,12 @@ function pintarNicole(){
   const hoy = iso(crAhora());
   if (!nCal.ref) nCal.ref = hoy;
   if (nCal.vista !== "lista") {
-    box.innerHTML = pest + barraCal() + formNuevaCita() + pintarCal(Reservas.todas()) + (nCal.vista === "dia" ? pintarEspacios(nCal.ref) : "") + pintarCierres();
+    box.innerHTML = pest + barraCal() + formNuevaCita() + panelImgEsp() + pintarCal(Reservas.todas()) + (nCal.vista === "dia" ? pintarEspacios(nCal.ref) : "") + pintarCierres();
     const ah = box.querySelector(".es-hoy .ahora"); if (ah && nCal.vista !== "mes") setTimeout(() => ah.scrollIntoView({ block:"center" }), 50);
     return;
   }
   const citas = Reservas.todas().filter(c => c.fecha >= hoy).sort((a, b) => (a.fecha + hhmm(a.ini)).localeCompare(b.fecha + hhmm(b.ini)));
-  let html = pest + barraCal() + formNuevaCita() + `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="color:#6b6358">${citas.length} cita${citas.length === 1 ? "" : "s"} próxima${citas.length === 1 ? "" : "s"}.</p></div>
+  let html = pest + barraCal() + formNuevaCita() + panelImgEsp() + `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="color:#6b6358">${citas.length} cita${citas.length === 1 ? "" : "s"} próxima${citas.length === 1 ? "" : "s"}.</p></div>
     ${citas.length ? (() => { const nuevas = citas.filter(c => !enCalendario(c)).length; return `<div class="bloque" style="margin:14px 0 6px">
       ${nuevas ? `<button class="btn btn-oro" id="n-ics-nuevas">${CAL}Pasar ${nuevas} cita${nuevas === 1 ? "" : "s"} nueva${nuevas === 1 ? "" : "s"} a mi calendario</button>`
                : `<div class="vacio" style="padding:12px">✓ Todas tus citas ya están en tu calendario</div>`}
@@ -2622,6 +2708,18 @@ function pintarNicole(){
 $("#nicole").addEventListener("change", e => { if (e.target.id === "nc-serv") $("#nc-otro-c").hidden = e.target.value !== "Otro"; });
 $("#nicole").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.hasAttribute("data-imgesp-toggle")) { imgEsp = { ...imgEsp, abierto: !imgEsp.abierto, imgs: [] }; pintarNicole(); return; }
+  if (b.hasAttribute("data-imgesp-crear")) { imgEsp.rango = $("#ie-rango").value; imgEsp.dur = +$("#ie-dur").value; b.disabled = true; b.textContent = "Creando…";
+    try { const r = await crearImagenesEsp(); imgEsp.imgs = r.imgs; if (!r.dias) toast("No hay días con espacios en esas fechas."); } catch (ex) { console.warn(ex); toast("No se pudo crear la imagen."); }
+    pintarNicole(); return; }
+  if (b.dataset.imgespCompartir != null || b.dataset.imgespBajar != null) {
+    const i = +(b.dataset.imgespCompartir ?? b.dataset.imgespBajar), u = imgEsp.imgs[i]; if (!u) return;
+    const blob = await (await fetch(u)).blob(), nombre = `espacios-calixto-${i + 1}.jpg`, file = new File([blob], nombre, { type: "image/jpeg" });
+    if (b.dataset.imgespCompartir != null && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], text: "Espacios disponibles · Reserva en calixtostudiocr.com" }); } catch {}
+      return; }
+    const a = document.createElement("a"); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+    toast(b.dataset.imgespCompartir != null ? "Se guardó la imagen. Súbela a tu historia desde la galería." : "Imagen guardada"); return; }
   if (b.hasAttribute("data-nueva-toggle")) { nNueva = { abierto: !nNueva.abierto }; pintarNicole(); return; }
   if (b.id === "nc-ok") { guardarNuevaCita(b); return; }
   if (b.dataset.vercomp) { const c = Reservas.todas().find(x => x.id === b.dataset.vercomp); if (!c || !c.comprobante) return; $("#lb-vid").hidden = true; $("#lb img").hidden = false; $("#lb img").src = c.comprobante; $("#lb").classList.add("on"); $("#lb").style.zIndex = 90; return; }
