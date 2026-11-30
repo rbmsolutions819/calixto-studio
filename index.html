@@ -2095,6 +2095,10 @@ async function compartirComprobante(c){
   if (vent) vent.location = waLink(texto); else window.open(waLink(texto), "_blank", "noopener");
   toast("Se descargó el comprobante: adjúntelo en el chat que se abrió.");
 }
+function linkRecordar(c){
+  const tel = String(c.tel).replace(/\D/g, ""), t506 = tel.length === 8 ? "506" + tel : tel;
+  return `https://wa.me/${t506}?text=${encodeURIComponent(`Hola ${c.nombre.split(" ")[0]}, le saluda Calixto Studio. Le recuerdo que para confirmar su cita (orden ${ordenDe(c)}: ${c.servicio}, ${fechaLarga(c.fecha)} a las ${h12m(c.ini)}) falta el depósito de ${DEPOSITO} por SINPE Móvil al ${SINPE}. Cuando lo haga, me envía el comprobante por aquí, por favor. ¡Muchas gracias!`)}`;
+}
 function pintarListo(box, c){
   box.innerHTML = `<div class="listo">
     <div class="ok">✓</div><h2>Tu espacio quedó apartado</h2><p>Para confirmar la cita, paga el depósito, sube el comprobante y envíalo.</p>
@@ -2110,6 +2114,7 @@ function pintarListo(box, c){
     <div class="bloque">
       <button class="btn btn-oro" type="button" id="a-enviar"><svg><use href="#wa"/></svg>Enviar reserva por WhatsApp</button>
       <button class="btn btn-osc" id="a-otra">Hacer otra reserva</button>
+      <button class="btn btn-linea" style="color:var(--tinta);border-color:var(--oro)" type="button" data-atras>Salir</button>
     </div>
     <p class="prueba">Si necesitas cambiar o cancelar, escríbenos por WhatsApp con anticipación.</p></div>`;
 }
@@ -2496,12 +2501,13 @@ function pintarNicole(){
     const tel = String(c.tel).replace(/\D/g, ""); const t506 = tel.length === 8 ? "506" + tel : tel;
     html += `<div class="cita-a"><small class="ev-orden">Orden ${ordenDe(c)}</small><div class="h"><b>${esc(c.nombre)}</b><span>${h12m(c.ini)} – ${h12m(c.ini + c.dur)}</span></div>
       <p><b style="color:${c.deposito ? "var(--oro3)" : "#8a7d66"};font-weight:500">${c.deposito ? "Depósito recibido" : c.comprobante ? "Comprobante por revisar" : "Depósito pendiente"}</b><br>${esc(c.servicio)} · ${durTxt(c.dur)}${c.nota ? `<br><i>“${esc(c.nota)}”</i>` : ""}${c.apuntes ? `<br><span class="ap-mini">${esc(c.apuntes)}</span>` : ""}</p>
-      <div class="acc">${c.deposito ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : `<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
+      <div class="acc">${c.comprobante ? `<button data-vercomp="${c.id}" style="color:var(--oro3);border-color:var(--oro)">Ver comprobante</button>` : ""}${c.deposito ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : `${c.comprobante ? "" : `<a href="${linkRecordar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Recordar depósito</a>`}<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
   }
   box.innerHTML = html;
 }
 $("#nicole").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.vercomp) { const c = Reservas.todas().find(x => x.id === b.dataset.vercomp); if (!c || !c.comprobante) return; $("#lb-vid").hidden = true; $("#lb img").hidden = false; $("#lb img").src = c.comprobante; $("#lb").classList.add("on"); $("#lb").style.zIndex = 90; return; }
   if (b.dataset.dep) { b.disabled = true; try { await Reservas.marcarDeposito(b.dataset.dep, true); toast("Depósito confirmado. Ya puede enviarle la confirmación a la clienta."); pintarNicole(); } catch (ex) { b.disabled = false; toast(ex.message === "ejemplo" ? "Las citas de ejemplo no se pueden editar." : "No se pudo guardar. Revisa tu conexión."); } return; }
   if (b.id === "n-ok") {
     b.disabled = true;
@@ -2530,7 +2536,7 @@ $("#nicole").addEventListener("click", async e => {
     const hoy = iso(crAhora());
     const lista = Reservas.todas().filter(c => c.fecha >= hoy && (b.id === "n-ics-todas" || !enCalendario(c)));
     if (!lista.length) return toast("No hay citas nuevas.");
-    return descargarIcs(lista, "citas-enzo");
+    return descargarIcs(lista, "citas-calixto");
   }
   if (b.dataset.cal) {
     const c = Reservas.todas().find(x => x.id === b.dataset.cal); if (!c) return;
