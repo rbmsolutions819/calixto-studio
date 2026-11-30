@@ -365,6 +365,8 @@ section.panel{padding:0}
 .red{position:absolute;left:8px;right:8px;bottom:8px;font-size:12.5px;color:var(--marfil);text-shadow:0 1px 6px #000;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lb-vid{width:min(900px,100%);aspect-ratio:16/9}
 .lb-vid iframe{width:100%;height:100%;border:0;border-radius:12px}
+.lb-vid.archivo{width:auto;max-width:min(520px,100%);aspect-ratio:auto}
+.lb-vid video{display:block;max-width:100%;max-height:84vh;border-radius:12px;background:#000}
 .g-admin{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .g-it{position:relative;border-radius:12px;overflow:hidden;background:#1f1519;aspect-ratio:1}
 .g-it>img,.g-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -1387,8 +1389,8 @@ const waze = l => "#";
 const DURACIONES = [30, 60, 90, 120, 150];
 // Horario: 0 = domingo ... 6 = sábado. Horas en formato 24 h. turnos:[] = cerrado.
 const HORARIO = [
-  { dias:[1,2,3,4,5], nombre:"Lun a Vie", turnos:[["09:00","18:00"]] },
-  { dias:[6], nombre:"Sábado", turnos:[["08:00","16:00"]] },
+  { dias:[1,2,3,4,5], nombre:"Lun a Vie", turnos:[["09:00","22:00"]] },
+  { dias:[6], nombre:"Sábado", turnos:[["08:00","15:00"]] },
   { dias:[0], nombre:"Domingo", turnos:[], sol:true }
 ];
 const SEMANAS_ADELANTE = 6;   // cuántas semanas se pueden reservar
@@ -1422,6 +1424,8 @@ const RBM_ACCESO = (() => { try {
 let sesionEmail = NICOLE_EMAIL, nUsuario = RBM_ACCESO ? RBM_EMAIL : NICOLE_EMAIL;
 const NTFY_TEMA = "";  // ya no se usa ntfy
 const AVISOS_URL = "https://avisos.calixtostudiocr.com";  // servicio de avisos (Cloudflare Worker, carpeta avisos/): manda la notificación al celular de la administradora aunque la app esté cerrada
+// Videos que la administradora sube a la carpeta "Videos" del Drive; la tarea diaria los comprime y los agrega aquí.
+const VIDEOS = [];
 const TRABAJOS = ["img/trabajos/5d-3.jpg","img/trabajos/2d-1.jpg","img/trabajos/clasicas-1.jpg","img/trabajos/rimel-1.jpg","img/trabajos/3d-1.jpg","img/trabajos/5d-1.jpg","img/trabajos/5d-2.jpg"];
 const FOTOS = ["img/servicio-1.jpg","img/servicio-2.jpg","img/servicio-3.jpg","img/servicio-4.jpg","img/servicio-5.jpg","img/servicio-6.jpg","img/servicio-7.jpg","img/marca.jpg"];
 
@@ -2288,7 +2292,7 @@ function verCita(id){
     <div class="apuntes"><label for="ev-apuntes">Mis anotaciones <small>(solo tú las ves)</small></label>
       <textarea id="ev-apuntes" rows="3" maxlength="1000" placeholder="Ej.: curvatura C, 11 mm, prefiere look natural…">${esc(c.apuntes || "")}</textarea>
       <div class="ap-pie"><span id="ev-ap-est"></span><button class="btn btn-osc" id="ev-ap-ok">Guardar anotación</button></div></div>
-    <div class="ev-acc"><a class="btn btn-oro" href="https://wa.me/${t506}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>WhatsApp</a><a class="btn btn-osc" href="tel:${tel}">Llamar</a></div>
+    <div class="ev-acc">${tel ? `<a class="btn btn-oro" href="https://wa.me/${t506}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>WhatsApp</a><a class="btn btn-osc" href="tel:${tel}">Llamar</a>` : ""}</div>
     ${(() => { const e = Reservas.encuestas().find(x => x.id === c.id);
       return e ? `<div class="enc-res"><b>${estrellasTxt(e.estrellas)}</b><span>Encuesta respondida${e.comentario ? `: “${esc(e.comentario)}”` : ""}</span></div>` : ""; })()}
     <div class="ev-acc"><button class="btn btn-linea" style="color:var(--tinta);border-color:var(--oro)" data-cal="${c.id}">${enCalendario(c) ? "✓ En mi calendario" : "A mi calendario"}</button><button class="btn btn-linea" style="color:#a3443a;border-color:#e3cdb0" data-cancel="${c.id}">Cancelar cita</button></div>
@@ -2439,6 +2443,42 @@ function pintarConfig(){
   </div>`;
 }
 let nVista = "citas";
+let nNueva = { abierto:false };
+function formNuevaCita(){
+  if (!nNueva.abierto) return `<button class="btn btn-linea" style="width:100%;color:var(--tinta);border-color:var(--oro);margin:12px 0 4px" data-nueva-toggle>+ Agregar cita a mano</button>`;
+  const hoy = iso(crAhora());
+  const opts = servVis().map(x => `<option>${esc(x.nombre)}</option>`).join("") + `<option>Otro</option>`;
+  return `<div class="cie-form" style="margin:12px 0">
+    <h4 style="font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:6px">Agregar cita a mano</h4>
+    <p class="conf-nota" style="margin-bottom:10px">Para citas que te pidieron por WhatsApp o en persona. Ese espacio queda ocupado en la página.</p>
+    <div class="campo"><input id="nc-nom" maxlength="50" placeholder="Nombre de la clienta"></div>
+    <div class="campo"><input id="nc-tel" inputmode="tel" maxlength="20" placeholder="Celular (opcional)"></div>
+    <div class="campo"><select id="nc-serv">${opts}</select></div>
+    <div class="campo" id="nc-otro-c" hidden><input id="nc-otro" maxlength="80" placeholder="¿Qué servicio?"></div>
+    <div class="cie-fechas"><label>Día<input type="date" id="nc-fecha" min="${hoy}" value="${nNueva.fecha || hoy}"></label><label>Hora<input type="time" id="nc-hora" step="1800" value="${nNueva.hora || "09:00"}"></label></div>
+    <div class="campo"><select id="nc-dur">${[30, 60, 90, 120, 150, 180].map(d => `<option value="${d}"${d === 120 ? " selected" : ""}>${durTxt(d)}</option>`).join("")}</select></div>
+    <div class="campo"><input id="nc-nota" maxlength="400" placeholder="Nota (opcional)"></div>
+    <label class="check" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="nc-dep"> Ya pagó el depósito</label>
+    <p class="error" id="nc-err"></p>
+    <div class="bloque"><button class="btn btn-oro" id="nc-ok">Guardar cita</button><button class="chip" style="justify-self:center" data-nueva-toggle>Cancelar</button></div>
+  </div>`;
+}
+async function guardarNuevaCita(b){
+  const err = t => { $("#nc-err").textContent = t; };
+  const nombre = $("#nc-nom").value.trim(), tel = $("#nc-tel").value.trim(), fecha = $("#nc-fecha").value, hora = $("#nc-hora").value;
+  let servicio = $("#nc-serv").value; if (servicio === "Otro") servicio = $("#nc-otro").value.trim();
+  const dur = +$("#nc-dur").value, nota = $("#nc-nota").value.trim();
+  if (nombre.length < 2) return err("Escribe el nombre de la clienta.");
+  if (!servicio) return err("Escribe el servicio.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !/^\d{2}:\d{2}$/.test(hora)) return err("Elige el día y la hora.");
+  const ini = aMin(hora); if (ini % 30) return err("La hora tiene que ser en punto o y media (ej.: 3:00 o 3:30).");
+  b.disabled = true; err("Guardando…");
+  try {
+    const c = await Reservas.reservar({ orden: nuevaOrden(), fecha, ini, dur, servicio, lugar: "estudio", nombre, tel, nota: nota || "Agendada por la administradora" });
+    if ($("#nc-dep").checked) { try { await Reservas.marcarDeposito(c.id, true); } catch {} }
+    nNueva = { abierto:false }; toast(`Cita agregada: ${nombre}, ${fechaCorta(fecha)} a las ${h12m(ini)}`); pintarNicole();
+  } catch (ex) { b.disabled = false; err(ex.message === "ocupado" ? "Ese espacio ya está ocupado por otra cita. Elige otra hora." : "No se pudo guardar. Revisa tu internet e intenta de nuevo."); }
+}
 function pintarNicole(){
   const box = $("#nicole");
   if (!Reservas.nicole) {
@@ -2504,12 +2544,12 @@ function pintarNicole(){
   const hoy = iso(crAhora());
   if (!nCal.ref) nCal.ref = hoy;
   if (nCal.vista !== "lista") {
-    box.innerHTML = pest + barraCal() + pintarCal(Reservas.todas()) + pintarCierres();
+    box.innerHTML = pest + barraCal() + formNuevaCita() + pintarCal(Reservas.todas()) + pintarCierres();
     const ah = box.querySelector(".es-hoy .ahora"); if (ah && nCal.vista !== "mes") setTimeout(() => ah.scrollIntoView({ block:"center" }), 50);
     return;
   }
   const citas = Reservas.todas().filter(c => c.fecha >= hoy).sort((a, b) => (a.fecha + hhmm(a.ini)).localeCompare(b.fecha + hhmm(b.ini)));
-  let html = pest + barraCal() + `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="color:#6b6358">${citas.length} cita${citas.length === 1 ? "" : "s"} próxima${citas.length === 1 ? "" : "s"}.</p></div>
+  let html = pest + barraCal() + formNuevaCita() + `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><p style="color:#6b6358">${citas.length} cita${citas.length === 1 ? "" : "s"} próxima${citas.length === 1 ? "" : "s"}.</p></div>
     ${citas.length ? (() => { const nuevas = citas.filter(c => !enCalendario(c)).length; return `<div class="bloque" style="margin:14px 0 6px">
       ${nuevas ? `<button class="btn btn-oro" id="n-ics-nuevas">${CAL}Pasar ${nuevas} cita${nuevas === 1 ? "" : "s"} nueva${nuevas === 1 ? "" : "s"} a mi calendario</button>`
                : `<div class="vacio" style="padding:12px">✓ Todas tus citas ya están en tu calendario</div>`}
@@ -2520,12 +2560,15 @@ function pintarNicole(){
     const tel = String(c.tel).replace(/\D/g, ""); const t506 = tel.length === 8 ? "506" + tel : tel;
     html += `<div class="cita-a"><small class="ev-orden">Orden ${ordenDe(c)}</small><div class="h"><b>${esc(c.nombre)}</b><span>${h12m(c.ini)} – ${h12m(c.ini + c.dur)}</span></div>
       <p><b style="color:${c.deposito ? "var(--oro3)" : "#8a7d66"};font-weight:500">${c.deposito ? "Depósito recibido" : c.comprobante ? "Comprobante por revisar" : "Depósito pendiente"}</b><br>${esc(c.servicio)} · ${durTxt(c.dur)}${c.nota ? `<br><i>“${esc(c.nota)}”</i>` : ""}${c.apuntes ? `<br><span class="ap-mini">${esc(c.apuntes)}</span>` : ""}</p>
-      <div class="acc">${c.comprobante ? `<button data-vercomp="${c.id}" style="color:var(--oro3);border-color:var(--oro)">Ver comprobante</button>` : ""}${c.deposito ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : `${c.comprobante ? "" : `<a href="${linkRecordar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Recordar depósito</a>`}<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
+      <div class="acc">${c.comprobante ? `<button data-vercomp="${c.id}" style="color:var(--oro3);border-color:var(--oro)">Ver comprobante</button>` : ""}${c.deposito ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : `${c.comprobante || !tel ? "" : `<a href="${linkRecordar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Recordar depósito</a>`}<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}${tel ? `<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>` : ""}${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
   }
   box.innerHTML = html;
 }
+$("#nicole").addEventListener("change", e => { if (e.target.id === "nc-serv") $("#nc-otro-c").hidden = e.target.value !== "Otro"; });
 $("#nicole").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
+  if (b.hasAttribute("data-nueva-toggle")) { nNueva = { abierto: !nNueva.abierto }; pintarNicole(); return; }
+  if (b.id === "nc-ok") { guardarNuevaCita(b); return; }
   if (b.dataset.vercomp) { const c = Reservas.todas().find(x => x.id === b.dataset.vercomp); if (!c || !c.comprobante) return; $("#lb-vid").hidden = true; $("#lb img").hidden = false; $("#lb img").src = c.comprobante; $("#lb").classList.add("on"); $("#lb").style.zIndex = 90; return; }
   if (b.dataset.dep) { b.disabled = true; try { await Reservas.marcarDeposito(b.dataset.dep, true); toast("Depósito confirmado. Ya puede enviarle la confirmación a la clienta."); pintarNicole(); } catch (ex) { b.disabled = false; toast(ex.message === "ejemplo" ? "Las citas de ejemplo no se pueden editar." : "No se pudo guardar. Revisa tu conexión."); } return; }
   if (b.id === "n-ok") {
@@ -3023,6 +3066,7 @@ function infoVideo(url){
   return null;
 }
 function miniVideo(x){
+  if (x.poster) return `<img src="${x.poster}" alt="" loading="lazy"><span class="play">▶</span>${x.titulo ? `<span class="red">${esc(x.titulo)}</span>` : ""}`;
   const v = infoVideo(x.url) || { red:"Video" };
   return `${v.yt ? `<img src="https://i.ytimg.com/vi/${v.yt}/hqdefault.jpg" alt="" loading="lazy">` : ""}<span class="play">▶</span><span class="red">${esc(x.titulo || v.red)}</span>`;
 }
@@ -3070,7 +3114,7 @@ function nombreTrabajo(x){
 }
 function pintarGaleria(){
   const l = Reservas.galeria();
-  itemsGal = l && l.length ? l : TRABAJOS.map(f => ({ tipo:"foto", data:f }));
+  itemsGal = [...VIDEOS.map(v => ({ tipo:"video", url:v.url, poster:v.poster, titulo:v.titulo || "" })), ...(l && l.length ? l : TRABAJOS.map(f => ({ tipo:"foto", data:f })))];
   $("#gal").innerHTML = itemsGal.map((x, i) => x.tipo === "foto"
     ? `<button data-i="${i}" class="${i === 0 ? "ancha" : ""}" aria-label="Ver foto ${i + 1}"><img src="${x.data}" alt="" loading="lazy">${nombreTrabajo(x) ? `<span class="g-nom">${esc(nombreTrabajo(x))}</span>` : ""}</button>`
     : `<button data-i="${i}" class="vid${i === 0 ? " ancha" : ""}" aria-label="Ver video ${esc(x.titulo || "")}">${miniVideo(x)}</button>`).join("");
@@ -3079,6 +3123,12 @@ pintarGaleria();
 $("#gal").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return; const x = itemsGal[b.dataset.i];
   if (x.tipo === "video") {
+    if (/\.mp4$/i.test(x.url)) {
+      $("#lb img").hidden = true; $("#lb-vid").hidden = false; $("#lb-vid").classList.add("archivo");
+      $("#lb-vid").innerHTML = `<video src="${x.url}" ${x.poster ? `poster="${x.poster}"` : ""} controls autoplay playsinline></video>`;
+      $("#lb").classList.add("on"); return;
+    }
+    $("#lb-vid").classList.remove("archivo");
     const v = infoVideo(x.url) || {};
     if (!v.yt) { open(x.url, "_blank", "noopener"); return; }
     $("#lb img").hidden = true; $("#lb-vid").hidden = false;
@@ -3086,7 +3136,7 @@ $("#gal").addEventListener("click", e => {
   } else { $("#lb-vid").hidden = true; $("#lb-vid").innerHTML = ""; $("#lb img").hidden = false; $("#lb img").src = x.data; }
   $("#lb").classList.add("on");
 });
-$("#lb").addEventListener("click", e => { if (e.target.tagName !== "IMG" && e.target.tagName !== "IFRAME") { $("#lb").classList.remove("on"); $("#lb-vid").innerHTML = ""; } });
+$("#lb").addEventListener("click", e => { if (e.target.tagName !== "IMG" && e.target.tagName !== "IFRAME" && e.target.tagName !== "VIDEO") { $("#lb").classList.remove("on"); $("#lb-vid").innerHTML = ""; } });
 
 // Subir fotos: se reducen en el celular antes de guardarlas
 function reducir(file, max = 1280, calidad = 0.8){
