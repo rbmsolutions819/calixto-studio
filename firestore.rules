@@ -35,6 +35,18 @@ service cloud.firestore {
       allow update: if esAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deposito'])
         && request.resource.data.deposito is bool;
+      allow update: if esAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tel'])
+        && request.resource.data.tel is string && request.resource.data.tel.size() <= 20;
+    }
+
+    // Horas fijas para agendar en un día (el id es la fecha): todos las ven; solo la administradora las cambia.
+    match /espacios/{fecha} {
+      allow read: if true;
+      allow create, update: if esAdmin() && fechaOk(fecha)
+        && request.resource.data.keys().hasOnly(['horas'])
+        && request.resource.data.horas is list && request.resource.data.horas.size() <= 30;
+      allow delete: if esAdmin();
     }
 
     // Espacios ocupados: todos los ven (sin datos personales). Un espacio tomado no se puede volver a tomar.

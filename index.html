@@ -1459,7 +1459,9 @@ function restarHoras(turnos, f){
   for (const c of cierresHoras(f)) t = t.flatMap(([a, b]) => c.fin <= a || c.ini >= b ? [[a, b]] : [[a, Math.max(a, c.ini)], [Math.min(b, c.fin), b]].filter(([x, y]) => y - x >= 30));
   return t;
 }
-const turnosDe = f => cierreDe(f) ? [] : restarHoras(turnosBase(f), f);
+let ESPACIOS = {};  // { "YYYY-MM-DD": [minutos de inicio] } horas fijas que la administradora define para un día
+const espaciosDe = f => { const l = ESPACIOS[f]; return Array.isArray(l) && l.length ? [...l].sort((a, b) => a - b) : null; };
+const turnosDe = f => cierreDe(f) ? [] : espaciosDe(f) ? [[espaciosDe(f)[0], Math.min(1440, espaciosDe(f).at(-1) + 30)]] : restarHoras(turnosBase(f), f);
 const turnosBase = f => (HORARIO.find(h => h.dias.includes(deIso(f).getUTCDay())) || { turnos: [] }).turnos.map(t => [aMin(t[0]), aMin(t[1])]);
 const durTxt = d => d < 60 ? `${d} min` : d % 60 ? `${Math.floor(d / 60)} h ${d % 60} min` : d === 60 ? "1 hora" : `${d / 60} horas`;
 const nombreCorto = s => { const n = s.nombre; return n.charAt(0).toLocaleUpperCase("es") + n.slice(1); };
@@ -1536,6 +1538,8 @@ const ReservasPrueba = (() => {
     async moverGal(a, b){ const l = this.galeria() || []; const A = l.find(x => x.id === a), B = l.find(x => x.id === b); [A.orden, B.orden] = [B.orden, A.orden]; await this.guardarGal(l); },
     async guardarComprobante(id, data){ const l = leer(); const c = l.find(x => x.id === id); if (!c) throw new Error("ejemplo"); c.comprobante = data; c.compFecha = Date.now(); guardar(l); },
     async marcarDeposito(id, v){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.deposito = v; guardar(l); } else throw new Error("ejemplo"); },
+    async guardarTel(id, tel){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.tel = tel; guardar(l); } else throw new Error("ejemplo"); },
+    async guardarEspacios(f, horas){ if (horas.length) ESPACIOS[f] = horas; else delete ESPACIOS[f]; cierresCambiaron(); },
     async guardarApuntes(id, txt){ const l = leer(); const c = l.find(x => x.id === id); if (c) { c.apuntes = txt; guardar(l); } else { const e = ejemplos().find(x => x.id === id); if (e) throw new Error("ejemplo"); } },
     encuestas(){ try { return JSON.parse(localStorage.getItem(KEY + "_enc") || "[]"); } catch { return []; } },
     async borrarEncuesta(id){ const l = this.encuestas().filter(e => e.id !== id); try { localStorage.setItem(KEY + "_enc", JSON.stringify(l)); } catch {} },
@@ -1594,6 +1598,8 @@ async function crearReservasFirebase(){
     async borrarSug(id){ await F.deleteDoc(F.doc(db, "sugerencias", id)); },
     async guardarComprobante(id, data){ await F.updateDoc(F.doc(db, "citas", id), { comprobante: data, compFecha: Date.now() }); },
     async marcarDeposito(id, v){ await F.updateDoc(F.doc(db, "citas", id), { deposito: v }); const c = citas.find(x => x.id === id); if (c) c.deposito = v; },
+    async guardarTel(id, tel){ await F.updateDoc(F.doc(db, "citas", id), { tel }); const c = citas.find(x => x.id === id); if (c) c.tel = tel; },
+    async guardarEspacios(f, horas){ if (horas.length) await F.setDoc(F.doc(db, "espacios", f), { horas }); else await F.deleteDoc(F.doc(db, "espacios", f)); },
     async guardarApuntes(id, txt){ await F.updateDoc(F.doc(db, "citas", id), { apuntes: txt }); const c = citas.find(x => x.id === id); if (c) c.apuntes = txt; },
     async entrar(clave, email = NICOLE_EMAIL){ await A.signInWithEmailAndPassword(auth, email, clave); },
     async idToken(){ const u = auth.currentUser; return u ? u.getIdToken() : null; },
@@ -1609,6 +1615,10 @@ async function crearReservasFirebase(){
     CIERRES = snap.docs.map(d => ({ id:d.id, ...d.data() })).sort((a, b) => a.desde.localeCompare(b.desde));
     cierresCambiaron();
   }, e => console.warn("cierres", e));
+  F.onSnapshot(F.collection(db, "espacios"), snap => {
+    ESPACIOS = Object.fromEntries(snap.docs.map(d => [d.id, d.data().horas]));
+    cierresCambiaron();
+  }, e => console.warn("espacios", e));
   F.onSnapshot(F.collection(db, "galeria"), snap => {
     gal = snap.docs.map(d => ({ id:d.id, ...d.data() })).sort((a, b) => a.orden - b.orden);
     pintarGaleria(); if (pila.includes("p-nicole") && nVista === "gal") pintarNicole();
@@ -1905,6 +1915,19 @@ function inicios(fecha, dur, oc){
   // devuelve [{ini, estado}] estado: libre | res | nd
   const ahora = crAhora(); const hoy = iso(ahora); const minAhora = ahora.getUTCHours() * 60 + ahora.getUTCMinutes();
   const out = [];
+  const esp = espaciosDe(fecha);
+  if (esp && !cierreDe(fecha)) {
+    const T = turnosDe(fecha)[0];
+    for (const m of esp) {
+      if (fecha === hoy && m < minAhora + ANTICIPACION_MIN) continue;
+      if (cierresHoras(fecha).some(c => m < c.fin && m + 30 > c.ini)) continue;
+      if (oc.has(fecha + "_" + hhmm(m))) { out.push({ ini:m, estado:"res", turno:T }); continue; }
+      let cabe = m + dur <= 1440;
+      for (let x = m; cabe && x < m + dur; x += 30) if (oc.has(fecha + "_" + hhmm(x)) || cierresHoras(fecha).some(c => x < c.fin && x + 30 > c.ini)) cabe = false;
+      out.push({ ini:m, estado: cabe ? "libre" : "nd", turno:T });
+    }
+    return out;
+  }
   for (const [a, b] of turnosDe(fecha)) {
     for (let m = a; m + 30 <= b; m += 30) {
       if (fecha === hoy && m < minAhora + ANTICIPACION_MIN) continue;
@@ -2276,6 +2299,19 @@ function pintarCal(todas){
     ${!visibles.length ? `<p class="tg-vacio">${nCal.vista === "dia" ? "No hay citas este día." : "No hay citas esta semana."}</p>` : ""}
   </div>`;
 }
+function pintarEspacios(f){
+  const esp = espaciosDe(f), hoy = iso(crAhora());
+  if (f < hoy) return "";
+  const ocupada = m => Reservas.todas().some(c => c.fecha === f && m >= c.ini && m < c.ini + c.dur);
+  return `<section class="cie-form" style="margin:16px 0">
+    <h4 style="font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:4px">Horas para agendar este día</h4>
+    ${esp ? `<p class="conf-nota" style="margin-bottom:10px">Las clientas solo pueden empezar su cita a estas horas. Toca × para quitar una.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${esp.map(m => `<span class="chip" style="display:inline-flex;align-items:center;gap:6px;${ocupada(m) ? "background:#f3ead8" : ""}">${h12m(m)}${ocupada(m) ? " · ocupada" : ""}<button type="button" data-esp-quitar="${m}" aria-label="Quitar ${h12m(m)}" style="border:0;background:none;font-size:18px;line-height:1;color:#a3443a;cursor:pointer;padding:0 2px">×</button></span>`).join("")}</div>`
+      : `<p class="conf-nota" style="margin-bottom:10px">Este día usa el horario normal (cualquier hora libre, cada 30 minutos). Si agregas horas aquí, las clientas solo podrán agendar a esas horas.</p>`}
+    <div style="display:flex;gap:8px;align-items:center"><input type="time" id="esp-hora" step="1800" value="09:00" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" data-esp-agregar style="padding:10px 16px">Agregar hora</button></div>
+    ${esp ? `<button class="chip" type="button" data-esp-normal style="margin-top:10px">Volver al horario normal</button>` : ""}
+  </section>`;
+}
 function verCita(id){
   const c = Reservas.todas().find(x => x.id === id); if (!c) return;
   const tel = String(c.tel).replace(/\D/g, ""); const t506 = tel.length === 8 ? "506" + tel : tel;
@@ -2285,10 +2321,10 @@ function verCita(id){
     <div class="mev-in">
     <div class="ev-det"><span class="ev-punto ${colorCita(c)}"></span><div><small class="ev-orden">Orden ${ordenDe(c)}</small><h3>${esc(c.nombre)}</h3>
       <p>${fechaLarga(c.fecha).replace(/^./, x => x.toUpperCase())} · ${h12m(c.ini)} – ${h12m(c.ini + c.dur)}</p></div></div>
-    <ul class="ev-lista"><li><span>Servicio</span>${esc(c.servicio)} · ${durTxt(c.dur)} · <b>${colones(montoCita(c))}</b></li><li><span>Celular</span>${esc(c.tel)}</li>${c.nota ? `<li><span>Nota</span>“${esc(c.nota)}”</li>` : ""}</ul>
+    <ul class="ev-lista"><li><span>Servicio</span>${esc(c.servicio)} · ${durTxt(c.dur)} · <b>${colones(montoCita(c))}</b></li><li><span>WhatsApp</span>${tel ? `${esc(c.tel)} <button class="chip" type="button" id="ev-tel-cambiar" style="margin-left:6px;padding:3px 10px">Cambiar</button>` : ""}<div id="ev-tel-box" ${tel ? "hidden" : ""} style="display:flex;gap:8px;margin-top:6px"><input id="ev-tel" inputmode="tel" maxlength="20" placeholder="Ej.: 8888 7777" value="${esc(c.tel)}" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" id="ev-tel-ok" style="padding:10px 16px">Guardar</button></div></li>${c.nota ? `<li><span>Nota</span>“${esc(c.nota)}”</li>` : ""}</ul>
     ${c.comprobante ? `<button class="comp-adm" id="ev-comp" type="button"><img src="${c.comprobante}" alt=""><span><b>Comprobante de SINPE subido</b><small>Toque para verlo en grande y revise que el monto esté en su cuenta</small></span></button>`
-      : !c.deposito ? `<div class="comp-falta"><b>Sin comprobante de SINPE</b><span>La clienta no subió el comprobante del depósito.</span><a class="btn btn-linea" href="https://wa.me/${t506}?text=${encodeURIComponent(`Hola ${c.nombre.split(" ")[0]}, le saluda Calixto Studio. No tengo el comprobante del SINPE de ${DEPOSITO} de su reserva ${ordenDe(c)} (${c.servicio}, ${fechaLarga(c.fecha)} a las ${h12m(c.ini)}). ¿Me lo puede pasar, por favor?`)}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>Pedir comprobante por WhatsApp</a></div>` : ""}
-    <div class="dep-adm ${c.deposito ? "si" : ""}"><div><b>${c.deposito ? "Depósito recibido" : "Depósito pendiente"}</b><span>${DEPOSITO} por SINPE ${c.deposito ? "· cita confirmada" : c.comprobante ? "· la clienta subió el comprobante" : "· aún sin comprobante"}</span></div>${c.deposito ? `<a class="btn btn-oro" href="${linkConfirmar(c)}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>Enviar confirmación a la clienta</a>` : ""}<button class="btn ${c.deposito ? "btn-linea" : "btn-oro"}" id="ev-dep">${c.deposito ? "Marcar pendiente" : "Confirmar depósito recibido"}</button></div>
+      : !c.deposito && tel ? `<div class="comp-falta"><b>Sin comprobante de SINPE</b><span>La clienta no subió el comprobante del depósito.</span><a class="btn btn-linea" href="https://wa.me/${t506}?text=${encodeURIComponent(`Hola ${c.nombre.split(" ")[0]}, le saluda Calixto Studio. No tengo el comprobante del SINPE de ${DEPOSITO} de su reserva ${ordenDe(c)} (${c.servicio}, ${fechaLarga(c.fecha)} a las ${h12m(c.ini)}). ¿Me lo puede pasar, por favor?`)}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>Pedir comprobante por WhatsApp</a></div>` : ""}
+    <div class="dep-adm ${c.deposito ? "si" : ""}"><div><b>${c.deposito ? "Depósito recibido" : "Depósito pendiente"}</b><span>${DEPOSITO} por SINPE ${c.deposito ? "· cita confirmada" : c.comprobante ? "· la clienta subió el comprobante" : "· aún sin comprobante"}</span></div>${c.deposito && tel ? `<a class="btn btn-oro" href="${linkConfirmar(c)}" target="_blank" rel="noopener"><svg><use href="#wa"/></svg>Enviar confirmación a la clienta</a>` : ""}<button class="btn ${c.deposito ? "btn-linea" : "btn-oro"}" id="ev-dep">${c.deposito ? "Marcar pendiente" : "Confirmar depósito recibido"}</button></div>
     <div class="apuntes"><label for="ev-apuntes">Mis anotaciones <small>(solo tú las ves)</small></label>
       <textarea id="ev-apuntes" rows="3" maxlength="1000" placeholder="Ej.: curvatura C, 11 mm, prefiere look natural…">${esc(c.apuntes || "")}</textarea>
       <div class="ap-pie"><span id="ev-ap-est"></span><button class="btn btn-osc" id="ev-ap-ok">Guardar anotación</button></div></div>
@@ -2311,6 +2347,15 @@ function verCita(id){
     if (b.id === "ev-dep") {
       b.disabled = true;
       try { await Reservas.marcarDeposito(c.id, !c.deposito); c.deposito = !c.deposito; toast(c.deposito ? "Depósito confirmado. Ya puede enviarle la confirmación a la clienta." : "Depósito marcado como pendiente"); cerrar(); pintarNicole(); verCita(c.id); }
+      catch (ex) { b.disabled = false; toast(ex.message === "ejemplo" ? "Las citas de ejemplo no se pueden editar." : "No se pudo guardar. Revisa tu conexión."); }
+      return;
+    }
+    if (b.id === "ev-tel-cambiar") { el.querySelector("#ev-tel-box").hidden = false; el.querySelector("#ev-tel").focus(); return; }
+    if (b.id === "ev-tel-ok") {
+      const v = el.querySelector("#ev-tel").value.trim(), dig = v.replace(/\D/g, "");
+      if (dig.length < 8) { toast("Escribe el número de WhatsApp (8 dígitos)."); return; }
+      b.disabled = true;
+      try { const t = dig.length === 8 ? dig.slice(0, 4) + " " + dig.slice(4) : v.slice(0, 20); await Reservas.guardarTel(c.id, t); c.tel = t; toast("WhatsApp guardado. Ya puede escribirle desde aquí."); cerrar(); pintarNicole(); verCita(c.id); }
       catch (ex) { b.disabled = false; toast(ex.message === "ejemplo" ? "Las citas de ejemplo no se pueden editar." : "No se pudo guardar. Revisa tu conexión."); }
       return;
     }
@@ -2544,7 +2589,7 @@ function pintarNicole(){
   const hoy = iso(crAhora());
   if (!nCal.ref) nCal.ref = hoy;
   if (nCal.vista !== "lista") {
-    box.innerHTML = pest + barraCal() + formNuevaCita() + pintarCal(Reservas.todas()) + pintarCierres();
+    box.innerHTML = pest + barraCal() + formNuevaCita() + pintarCal(Reservas.todas()) + (nCal.vista === "dia" ? pintarEspacios(nCal.ref) : "") + pintarCierres();
     const ah = box.querySelector(".es-hoy .ahora"); if (ah && nCal.vista !== "mes") setTimeout(() => ah.scrollIntoView({ block:"center" }), 50);
     return;
   }
@@ -2560,7 +2605,7 @@ function pintarNicole(){
     const tel = String(c.tel).replace(/\D/g, ""); const t506 = tel.length === 8 ? "506" + tel : tel;
     html += `<div class="cita-a"><small class="ev-orden">Orden ${ordenDe(c)}</small><div class="h"><b>${esc(c.nombre)}</b><span>${h12m(c.ini)} – ${h12m(c.ini + c.dur)}</span></div>
       <p><b style="color:${c.deposito ? "var(--oro3)" : "#8a7d66"};font-weight:500">${c.deposito ? "Depósito recibido" : c.comprobante ? "Comprobante por revisar" : "Depósito pendiente"}</b><br>${esc(c.servicio)} · ${durTxt(c.dur)}${c.nota ? `<br><i>“${esc(c.nota)}”</i>` : ""}${c.apuntes ? `<br><span class="ap-mini">${esc(c.apuntes)}</span>` : ""}</p>
-      <div class="acc">${c.comprobante ? `<button data-vercomp="${c.id}" style="color:var(--oro3);border-color:var(--oro)">Ver comprobante</button>` : ""}${c.deposito ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : `${c.comprobante || !tel ? "" : `<a href="${linkRecordar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Recordar depósito</a>`}<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}${tel ? `<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>` : ""}${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
+      <div class="acc">${c.comprobante ? `<button data-vercomp="${c.id}" style="color:var(--oro3);border-color:var(--oro)">Ver comprobante</button>` : ""}${!tel ? `<button data-cev="${c.id}" style="color:#fff;background:#25a35a;border-color:#25a35a">+ Agregar WhatsApp</button>` : ""}${c.deposito ? (tel ? `<a href="${linkConfirmar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Enviar confirmación</a>` : "") : `${c.comprobante || !tel ? "" : `<a href="${linkRecordar(c)}" target="_blank" rel="noopener" style="color:var(--oro3);border-color:var(--oro)">Recordar depósito</a>`}<button data-dep="${c.id}" style="color:#fff;background:var(--oro3);border-color:var(--oro3)">Confirmar depósito</button>`}${tel ? `<a href="https://wa.me/${t506}" target="_blank" rel="noopener">WhatsApp</a><a href="tel:${tel}">Llamar</a>` : ""}${enCalendario(c) ? `<button data-cal="${c.id}" style="color:#4f8a5f;border-color:#bfd9c6">✓ En mi calendario</button>` : `<button data-cal="${c.id}">A mi calendario</button>`}<button class="rojo" data-cancel="${c.id}">Cancelar cita</button></div></div>`;
   }
   box.innerHTML = html;
 }
@@ -2570,6 +2615,16 @@ $("#nicole").addEventListener("click", async e => {
   if (b.hasAttribute("data-nueva-toggle")) { nNueva = { abierto: !nNueva.abierto }; pintarNicole(); return; }
   if (b.id === "nc-ok") { guardarNuevaCita(b); return; }
   if (b.dataset.vercomp) { const c = Reservas.todas().find(x => x.id === b.dataset.vercomp); if (!c || !c.comprobante) return; $("#lb-vid").hidden = true; $("#lb img").hidden = false; $("#lb img").src = c.comprobante; $("#lb").classList.add("on"); $("#lb").style.zIndex = 90; return; }
+  if (b.dataset.espQuitar || b.hasAttribute("data-esp-agregar") || b.hasAttribute("data-esp-normal")) {
+    const f = nCal.ref; let l = espaciosDe(f) || [];
+    if (b.dataset.espQuitar) l = l.filter(m => m !== +b.dataset.espQuitar);
+    else if (b.hasAttribute("data-esp-normal")) l = [];
+    else { const v = $("#esp-hora").value; if (!/^\d{2}:\d{2}$/.test(v)) return; const m = aMin(v); if (m % 30) { toast("La hora tiene que ser en punto o y media."); return; } if (!l.includes(m)) l = [...l, m].sort((a, c) => a - c); }
+    b.disabled = true;
+    try { await Reservas.guardarEspacios(f, l); ESPACIOS[f] = l; if (!l.length) delete ESPACIOS[f]; pintarNicole(); toast(l.length ? "Horas del día actualizadas" : "Este día vuelve al horario normal"); }
+    catch { b.disabled = false; toast("No se pudo guardar. Revisa tu conexión."); }
+    return;
+  }
   if (b.dataset.dep) { b.disabled = true; try { await Reservas.marcarDeposito(b.dataset.dep, true); toast("Depósito confirmado. Ya puede enviarle la confirmación a la clienta."); pintarNicole(); } catch (ex) { b.disabled = false; toast(ex.message === "ejemplo" ? "Las citas de ejemplo no se pueden editar." : "No se pudo guardar. Revisa tu conexión."); } return; }
   if (b.id === "n-ok") {
     b.disabled = true;
