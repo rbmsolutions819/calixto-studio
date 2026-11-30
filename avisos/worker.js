@@ -12,7 +12,10 @@
 //   POST /suscribir  → { token, sub }  guarda el celular de la administradora (token = sesión de Firebase)
 //   POST /quitar     → { token, endpoint }
 //   POST /prueba     → { token }  manda un aviso de prueba a los celulares suscritos
-//   POST /aviso      → { cita, fecha, ini, titulo, cuerpo }  lo llama la página al agendar; se valida contra Firestore
+//   POST /aviso      → { cita, fecha, ini, titulo, cuerpo, nombre, servicio }  lo llama la página al agendar; se valida contra Firestore
+//   POST /recordar   → { token, citas:[{cita, fecha, ini, nombre, servicio}] }  el panel manda la lista de próximas citas
+//   Cron (cada 5 minutos): 20 minutos antes de cada cita le manda un aviso a la administradora.
+//   En Cloudflare: Workers → calixto-avisos → Settings → Triggers → Cron Triggers → "*/5 * * * *".
 
 const PROYECTO = "calixto-reservas";
 const API_KEY = "AIzaSyCisIsOXhHEj7jTxrtNd4oxVo_eYbLXKcY";
@@ -123,6 +126,36 @@ async function citaReal(cita, fecha, ini) {
 }
 const corto = (s, n) => String(s || "").slice(0, n);
 
+// ---------- recordatorio 20 minutos antes (hora de Costa Rica, UTC-6 todo el año) ----------
+const inicioMs = (fecha, ini) => { const [y, m, d] = fecha.split("-").map(Number); return Date.UTC(y, m - 1, d) + (ini + 360) * 60000; };
+const h12 = m => { let h = Math.floor(m / 60); const ap = h >= 12 ? "p. m." : "a. m."; h = h % 12 || 12; return h + ":" + String(m % 60).padStart(2, "0") + " " + ap; };
+const recValido = x => x && /^[A-Za-z0-9]{10,40}$/.test(String(x.cita)) && /^\d{4}-\d{2}-\d{2}$/.test(String(x.fecha)) && +x.ini >= 0 && +x.ini < 1440;
+async function guardarRecs(env, lista, reemplazar) {
+  const ahora = Date.now();
+  const r = reemplazar ? {} : (await env.AVISOS.get("recs", "json")) || {};
+  for (const x of lista.slice(0, 400)) {
+    if (!recValido(x) || inicioMs(x.fecha, +x.ini) < ahora) continue;
+    r[x.cita] = { f: x.fecha, i: +x.ini, n: corto(x.nombre, 60), s: corto(x.servicio, 80) };
+  }
+  for (const k in r) if (inicioMs(r[k].f, r[k].i) < ahora - 3600e3) delete r[k];
+  await env.AVISOS.put("recs", JSON.stringify(r));
+  return Object.keys(r).length;
+}
+async function revisarRecs(env) {
+  const r = await env.AVISOS.get("recs", "json"); if (!r) return;
+  const ahora = Date.now(); let cambio = false;
+  for (const [id, x] of Object.entries(r)) {
+    const faltan = (inicioMs(x.f, x.i) - ahora) / 60000;
+    if (faltan > 22) continue;
+    delete r[id]; cambio = true;
+    if (faltan <= -5) continue;                       // ya pasó: no avisar tarde
+    if (!(await citaReal(id, x.f, x.i))) continue;   // cancelada o movida
+    const min = Math.max(1, Math.round(faltan));
+    await avisarATodas(env, { title: `Tu próxima clienta llega en ${min} minutos`, body: `${x.n} · ${x.s}\nA las ${h12(x.i)}`, url: APP_URL, tag: "rec-" + id });
+  }
+  if (cambio) await env.AVISOS.put("recs", JSON.stringify(r));
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
@@ -131,6 +164,13 @@ export default {
     if (req.method === "GET" && url.pathname === "/") return new Response("Avisos de Calixto Studio: funcionando", { headers: cors(req) });
     if (req.method !== "POST") return json(req, { error: "ruta" }, 404);
     let b; try { b = await req.json(); } catch { return json(req, { error: "datos" }, 400); }
+
+    if (url.pathname === "/recordar") {
+      const email = await adminDeToken(String(b.token || ""));
+      if (!email) return json(req, { error: "sesion" }, 401);
+      const n = await guardarRecs(env, Array.isArray(b.citas) ? b.citas : [], true);
+      return json(req, { ok: true, recordatorios: n });
+    }
 
     if (url.pathname === "/suscribir" || url.pathname === "/quitar" || url.pathname === "/prueba") {
       const email = await adminDeToken(String(b.token || ""));
@@ -153,9 +193,13 @@ export default {
       if (await env.AVISOS.get("visto:" + cita)) return json(req, { ok: true, repetido: true });
       if (!(await citaReal(cita, String(b.fecha || ""), +b.ini))) return json(req, { error: "cita" }, 400);
       await env.AVISOS.put("visto:" + cita, "1", { expirationTtl: 60 * 60 * 24 * 30 });
+      try { await guardarRecs(env, [{ cita, fecha: String(b.fecha), ini: +b.ini, nombre: b.nombre, servicio: b.servicio }], false); } catch {}
       const n = await avisarATodas(env, { title: corto(b.titulo, 120) || "📅 Nueva cita", body: corto(b.cuerpo, 600), url: APP_URL, tag: "cita-" + cita });
       return json(req, { ok: true, enviados: n });
     }
     return json(req, { error: "ruta" }, 404);
+  },
+  async scheduled(evento, env, ctx) {
+    ctx.waitUntil(revisarRecs(env));
   }
 };

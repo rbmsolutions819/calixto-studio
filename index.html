@@ -1640,6 +1640,7 @@ async function crearReservasFirebase(){
       citas = snap.docs.map(d => ({ id:d.id, ...d.data() })); citasCargadas = true;
       for (const c of nuevas) avisoLocal(`Nueva cita en ${LUGARES[c.lugar]?.nombre || "Calixto Studio"}: ${c.nombre}`, `${c.servicio} · ${fechaLarga(c.fecha)} · ${h12m(c.ini)}`, "cita-" + c.id);
       if (pila.includes("p-nicole")) pintarNicole();
+      sincronizarRecordatorios(citas);
       if ("setAppBadge" in navigator) { try { navigator.setAppBadge(citas.filter(c => c.fecha === iso(crAhora())).length); } catch {} }
     }, e => console.warn("citas", e));
     if (pila.includes("p-nicole")) pintarNicole();
@@ -1741,10 +1742,28 @@ function citaDeLink(){
 // a los celulares donde ella activó los avisos. Llega aunque la app esté cerrada. El servicio revisa que la cita exista.
 function avisarNicole(c){
   if (!AVISOS_URL || !c || !c.id) return;
-  const datos = { cita: c.id, fecha: c.fecha, ini: c.ini,
+  const datos = { cita: c.id, fecha: c.fecha, ini: c.ini, nombre: c.nombre, servicio: c.servicio,
     titulo: `📅 Nueva cita: ${c.nombre}`,
     cuerpo: `${c.servicio}\n${fechaLarga(c.fecha)}, ${h12m(c.ini)} a ${h12m(c.ini + c.dur)}\nCel: ${c.tel}${c.nota ? "\nNota: " + c.nota : ""}` };
   try { fetch(AVISOS_URL + "/aviso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos), keepalive: true }).catch(() => {}); } catch {}
+}
+// Recordatorio 20 minutos antes: el servicio de avisos guarda las próximas citas y le manda el aviso a la administradora
+// aunque la página esté cerrada. Desde el panel se le pasa la lista completa (también cubre citas movidas o creadas a mano).
+let recEnviado = "", recTimer = 0;
+function sincronizarRecordatorios(lista){
+  if (!AVISOS_URL || Reservas.prueba || !Reservas.nicole || !Reservas.idToken) return;
+  const hoy = iso(crAhora()), lim = iso(masDias(deIso(hoy), 45));
+  const citasRec = lista.filter(c => c.fecha >= hoy && c.fecha <= lim).map(c => ({ cita: c.id, fecha: c.fecha, ini: c.ini, nombre: c.nombre, servicio: c.servicio }))
+    .sort((a, b) => (a.fecha + a.ini).localeCompare(b.fecha + b.ini));
+  const firma = JSON.stringify(citasRec); if (firma === recEnviado) return;
+  clearTimeout(recTimer);
+  recTimer = setTimeout(async () => {
+    try {
+      const token = await Reservas.idToken(); if (!token) return;
+      const r = await fetch(AVISOS_URL + "/recordar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, citas: citasRec }) });
+      if (r.ok) recEnviado = firma;
+    } catch {}
+  }, 2500);
 }
 const soportaPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const deB64u = s => { s = s.replace(/-/g, "+").replace(/_/g, "/"); s += "===".slice((s.length + 3) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
@@ -2052,7 +2071,7 @@ function descargarIcs(lista, nombre){
   const ahora = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
   const ev = lista.map(c => ["BEGIN:VEVENT", `UID:${c.id}@calixtostudio`, `DTSTAMP:${ahora}`, `SEQUENCE:${reg[c.id] ? (reg[c.id].f === firmaCita(c) ? reg[c.id].s : reg[c.id].s + 1) : 0}`, `DTSTART:${f(c.fecha, c.ini)}`, `DTEND:${f(c.fecha, c.ini + c.dur)}`,
     `SUMMARY:${tx(c.nombre + " · " + c.servicio + (LUGARES[c.lugar] ? " · " + LUGARES[c.lugar].corto : ""))}`, ...(LUGARES[c.lugar] ? [`LOCATION:${tx("Calixto Studio " + LUGARES[c.lugar].nombre + " - " + LUGARES[c.lugar].dir)}`, `GEO:${LUGARES[c.lugar].lat};${LUGARES[c.lugar].lng}`] : []), `DESCRIPTION:${tx("Cel: " + c.tel + (c.nota ? "\nNota del cliente: " + c.nota : "") + (c.apuntes ? "\nMis anotaciones: " + c.apuntes : ""))}`,
-    "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Cita en 30 minutos", "END:VALARM", "END:VEVENT"].join("\r\n"));
+    "BEGIN:VALARM", "TRIGGER:-PT20M", "ACTION:DISPLAY", "DESCRIPTION:Cita en 20 minutos", "END:VALARM", "END:VEVENT"].join("\r\n"));
   const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Calixto Studio//Citas//ES", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", ...ev, "END:VCALENDAR"].join("\r\n");
   const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
   const archivo = new File([blob], nombre + ".ics", { type: "text/calendar" });
