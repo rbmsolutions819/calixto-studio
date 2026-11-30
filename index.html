@@ -1209,7 +1209,14 @@ div.det-foto.v7-ph{aspect-ratio:16/9;border-radius:16px}div.det-foto.v7-ph svg{m
       <div class="titulo revela">
         <div class="flor"><svg><use href="#loto"/></svg></div>
         <h2>Contacto</h2>
-        <p>Moravia, San Vicente. La ubicación exacta del estudio se envía por WhatsApp al confirmar tu cita.</p>
+        <p>Moravia, San Vicente. Usa los botones para llegar con Google Maps o con Waze.</p>
+      </div>
+      <div class="ubic revela" style="max-width:560px;margin:0 auto 10px">
+        <div class="mapa"><iframe src="https://maps.google.com/maps?q=9.963078,-84.042472&z=16&output=embed" loading="lazy" title="Ubicación de Calixto Studio" referrerpolicy="no-referrer-when-downgrade"></iframe></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <a class="btn btn-oro" href="https://www.google.com/maps/search/?api=1&query=9.963078,-84.042472" target="_blank" rel="noopener" style="justify-content:center;padding:12px 10px;white-space:nowrap;letter-spacing:.04em"><svg><use href="#pin"/></svg>Google Maps</a>
+          <a class="btn btn-osc" href="https://waze.com/ul?ll=9.963078,-84.042472&navigate=yes" target="_blank" rel="noopener" style="justify-content:center;padding:12px 10px;white-space:nowrap;letter-spacing:.04em"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5A8 8 0 1 1 20 12a7 7 0 0 1-7 7h-2a3 3 0 0 1-5.6-1"/><circle cx="9.5" cy="10.5" r=".8" fill="currentColor"/><circle cx="14.5" cy="10.5" r=".8" fill="currentColor"/><path d="M9.5 13.5a3 3 0 0 0 5 0"/></svg>Waze</a>
+        </div>
       </div>
       <div class="contactos revela" style="max-width:560px;margin:0 auto">
         <a class="contacto" data-wa="Hola, tengo una consulta." href="#"><span class="ic"><svg><use href="#wa"/></svg></span><span><small>WhatsApp</small><b>7118 5004</b></span></a>
@@ -1383,9 +1390,10 @@ const SERVICIOS = [
     incluye:["Diseño personalizado","Pigmentación efecto polvo","Indicaciones de cuidado"] }
 ];
 const LUGARES = {
-  estudio: { nombre:"Calixto Studio", corto:"Estudio", dir:"Moravia, San Vicente. La dirección exacta se envía por WhatsApp al confirmar la cita." }
+  estudio: { nombre:"Calixto Studio", corto:"Estudio", dir:"Moravia, San Vicente", lat:9.963078, lng:-84.042472 }
 };
-const waze = l => "#";
+const gmaps = l => `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`;
+const waze = l => `https://waze.com/ul?ll=${l.lat},${l.lng}&navigate=yes`;
 const DURACIONES = [30, 60, 90, 120, 150];
 // Horario: 0 = domingo ... 6 = sábado. Horas en formato 24 h. turnos:[] = cerrado.
 const HORARIO = [
@@ -2869,7 +2877,7 @@ $("#nicole").addEventListener("keydown", e => { if (e.key === "Enter" && e.targe
 
 
 const linkConfirmar = c => { const tel = String(c.tel).replace(/\D/g, ""), t = tel.length === 8 ? "506" + tel : tel;
-  return `https://wa.me/${t}?text=${encodeURIComponent(`Hola ${c.nombre.split(" ")[0]}, le saluda Calixto Studio. Su cita quedó confirmada.\n\n*Orden:* ${ordenDe(c)}\n*Servicio:* ${c.servicio}\n*Día:* ${fechaLarga(c.fecha).replace(/^./, x => x.toUpperCase())}\n*Hora:* ${h12m(c.ini)}\n\nRecibí su depósito de ${DEPOSITO}, que se descuenta del precio del servicio. Recuerde llegar sin maquillaje en los ojos y con puntualidad. ¡La espero!`)}`; };
+  return `https://wa.me/${t}?text=${encodeURIComponent(`Hola ${c.nombre.split(" ")[0]}, le saluda Calixto Studio. Su cita quedó confirmada.\n\n*Orden:* ${ordenDe(c)}\n*Servicio:* ${c.servicio}\n*Día:* ${fechaLarga(c.fecha).replace(/^./, x => x.toUpperCase())}\n*Hora:* ${h12m(c.ini)}\n\nRecibí su depósito de ${DEPOSITO}, que se descuenta del precio del servicio. Recuerde llegar sin maquillaje en los ojos y con puntualidad. ¡La espero!\n\n*Ubicación:*\nGoogle Maps: ${gmaps(LUGARES.estudio)}\nWaze: ${waze(LUGARES.estudio)}`)}`; };
 // ===== Reportes: resumen rápido, historial, clientas frecuentes y PDF =====
 function historialMeses(){
   const g = {}; for (const c of Reservas.todas()) { const k = c.fecha.slice(0, 7); (g[k] = g[k] || { k, n: 0, m: 0 }).n++; g[k].m += montoCita(c); }
