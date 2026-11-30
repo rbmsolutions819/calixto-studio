@@ -2313,6 +2313,13 @@ function pintarEspacios(f){
       : `<p class="conf-nota" style="margin-bottom:10px">Este día usa el horario normal (cualquier hora libre, cada 30 minutos). Si agregas horas aquí, las clientas solo podrán agendar a esas horas.</p>`}
     <div style="display:flex;gap:8px;align-items:center"><input type="time" id="esp-hora" step="1800" value="09:00" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" data-esp-agregar style="padding:10px 16px">Agregar hora</button></div>
     ${esp ? `<button class="chip" type="button" data-esp-normal style="margin-top:10px">Volver al horario normal</button>` : ""}
+  </section>
+  <section class="cie-form" style="margin:16px 0">
+    <h4 style="font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:4px">¿Cierras antes o abres más tarde este día?</h4>
+    <p class="conf-nota" style="margin-bottom:10px">Las clientas no podrán agendar fuera de esa hora. Lo puedes quitar abajo en "Cierres y días libres".</p>
+    ${cierresHoras(f).length ? `<p class="conf-nota" style="margin-bottom:10px"><b>Este día:</b> ${cierresHoras(f).map(c => c.fin >= 1440 ? `cierras a las ${h12m(c.ini)}` : c.ini <= 0 ? `abres a las ${h12m(c.fin)}` : `cerrado de ${h12m(c.ini)} a ${h12m(c.fin)}`).join(" · ")}</p>` : ""}
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span style="width:96px;font-size:14px">Cierro a las</span><input type="time" id="hr-cierro" step="1800" value="17:00" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" data-hr="cierro" style="padding:10px 16px">Guardar</button></div>
+    <div style="display:flex;gap:8px;align-items:center"><span style="width:96px;font-size:14px">Abro a las</span><input type="time" id="hr-abro" step="1800" value="12:00" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" data-hr="abro" style="padding:10px 16px">Guardar</button></div>
   </section>`;
 }
 function verCita(id){
@@ -2618,6 +2625,18 @@ $("#nicole").addEventListener("click", async e => {
   if (b.hasAttribute("data-nueva-toggle")) { nNueva = { abierto: !nNueva.abierto }; pintarNicole(); return; }
   if (b.id === "nc-ok") { guardarNuevaCita(b); return; }
   if (b.dataset.vercomp) { const c = Reservas.todas().find(x => x.id === b.dataset.vercomp); if (!c || !c.comprobante) return; $("#lb-vid").hidden = true; $("#lb img").hidden = false; $("#lb img").src = c.comprobante; $("#lb").classList.add("on"); $("#lb").style.zIndex = 90; return; }
+  if (b.dataset.hr) {
+    const f = nCal.ref, v = $(b.dataset.hr === "cierro" ? "#hr-cierro" : "#hr-abro").value;
+    if (!/^\d{2}:\d{2}$/.test(v)) return; const m = aMin(v);
+    if (m % 30) { toast("La hora tiene que ser en punto o y media."); return; }
+    const x = b.dataset.hr === "cierro" ? { desde: f, hasta: f, motivo: "Cierra a las " + h12m(m), ini: m, fin: 1440 } : { desde: f, hasta: f, motivo: "Abre a las " + h12m(m), ini: 0, fin: m };
+    if (x.fin <= x.ini) return;
+    const choca = Reservas.todas().filter(c => c.fecha === f && c.ini < x.fin && c.ini + c.dur > x.ini);
+    b.disabled = true;
+    try { await Reservas.agregarCierre(x); pintarNicole(); toast(choca.length ? `Guardado. Ojo: ya tienes ${choca.length} cita${choca.length === 1 ? "" : "s"} en ese horario.` : (b.dataset.hr === "cierro" ? "Listo: ese día cierras a las " : "Listo: ese día abres a las ") + h12m(m)); }
+    catch { b.disabled = false; toast("No se pudo guardar. Revisa tu conexión."); }
+    return;
+  }
   if (b.dataset.espQuitar || b.hasAttribute("data-esp-agregar") || b.hasAttribute("data-esp-normal")) {
     const f = nCal.ref; let l = espaciosDe(f) || [];
     if (b.dataset.espQuitar) l = l.filter(m => m !== +b.dataset.espQuitar);
