@@ -1,0 +1,33 @@
+# Cada 10 minutos revisa la carpeta "Videos" del Drive de Calixto y publica en la galería los videos nuevos.
+# Necesita el secreto FIREBASE_SERVICE_ACCOUNT y que la carpeta esté compartida con el correo de esa cuenta.
+name: Videos del Drive a la página
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: videos-drive
+jobs:
+  videos:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisar que exista la llave
+        id: llave
+        env:
+          LLAVE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: if [ -n "$LLAVE" ]; then echo "hay=1" >> "$GITHUB_OUTPUT"; else echo "Todavía no está el secreto FIREBASE_SERVICE_ACCOUNT; no se hace nada."; fi
+      - uses: actions/checkout@v4
+        if: steps.llave.outputs.hay == '1'
+      - uses: actions/setup-node@v4
+        if: steps.llave.outputs.hay == '1'
+        with:
+          node-version: 20
+      - name: ffmpeg
+        if: steps.llave.outputs.hay == '1'
+        run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+      - name: Pasar videos
+        if: steps.llave.outputs.hay == '1'
+        env:
+          LLAVE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node .github/scripts/videos-drive.mjs
