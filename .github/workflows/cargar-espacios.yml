@@ -1,0 +1,24 @@
+# Carga las horas fijas por día y los días cerrados cuando cambia .github/carga/espacios.json.
+name: Cargar horas de la agenda
+on:
+  push:
+    branches: [main]
+    paths: [.github/carga/espacios.json]
+  workflow_dispatch:
+jobs:
+  cargar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Cargar
+        env:
+          LLAVE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$LLAVE" > "$RUNNER_TEMP/llave.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/llave.json"
+          npm install --no-save firebase-admin@12 >/dev/null 2>&1
+          node .github/scripts/cargar-espacios.mjs
+          rm -f "$RUNNER_TEMP/llave.json"
