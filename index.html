@@ -1685,7 +1685,7 @@ const linkEncuesta = c => location.href.split("#")[0] + "#encuesta=" + c.id;
 function waEncuesta(c){
   const tel = String(c.tel).replace(/\D/g, ""); const t506 = tel.length === 8 ? "506" + tel : tel;
   const nombre = String(c.nombre || "").split(" ")[0];
-  return `https://wa.me/${t506}?text=${encodeURIComponent(`Hola ${nombre} gracias por visitar Calixto Studio. ¿Nos ayudas con una encuesta de 1 minuto sobre tu ${String(c.servicio).toLowerCase()}? Tu opinión es muy importante para mí.\n\n${linkEncuesta(c)}\n\nCon cariño, Nicole`)}`;
+  return `https://wa.me/${t506}?text=${encodeURIComponent(`Hola ${nombre} gracias por visitar Calixto Studio. ¿Nos ayudas con una encuesta de 1 minuto sobre tu ${String(c.servicio).toLowerCase()}? Tu opinión es muy importante para mí.\n\n${linkEncuesta(c)}\n\nCon cariño, Mariana Soto🩷`)}`;
 }
 // Registro (en este celular) de encuestas ya enviadas por WhatsApp
 const ENV_KEY = "cs_encuestas_enviadas";
