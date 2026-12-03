@@ -2179,13 +2179,12 @@ document.addEventListener("change", async e => {
   if (e.target.id !== "a-comp" || !e.target.files[0] || !ag.hecho) return;
   try {
     const data = await reducir(e.target.files[0], 1100, 0.75);
-    try {
-      await Reservas.guardarComprobante(ag.hecho.id, data);
-    } catch (ex) {
-      console.warn("guardarComprobante", ex);
-      return toast("No se pudo guardar el comprobante (" + (ex?.code || ex?.message || "error") + "). Intente de nuevo.");
-    }
-    ag.hecho.comprobante = data; try { ag.compFile = await archivoComp(ag.hecho); } catch {} pintarListo($("#agenda"), ag.hecho); toast("Comprobante cargado");
+    let enSistema = true;
+    try { await Reservas.guardarComprobante(ag.hecho.id, data); }
+    catch (ex) { enSistema = false; console.warn("guardarComprobante", ex); }
+    // Aunque no se guarde en el sistema, el comprobante igual se adjunta al mensaje de WhatsApp.
+    ag.hecho.comprobante = data; try { ag.compFile = await archivoComp(ag.hecho); } catch {} pintarListo($("#agenda"), ag.hecho);
+    toast(enSistema ? "Comprobante cargado" : "Comprobante listo: se envía junto con tu reserva por WhatsApp");
   } catch { toast("No se pudo leer la imagen. Intente con otra."); }
 });
 document.addEventListener("submit", e => {
