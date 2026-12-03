@@ -28,6 +28,13 @@ service cloud.firestore {
       allow update: if esAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['apuntes'])
         && request.resource.data.apuntes is string && request.resource.data.apuntes.size() <= 1000;
+      // La clienta sube su comprobante de SINPE justo después de reservar (sin cuenta):
+      // solo esos dos campos, una imagen de tamaño limitado y dentro de las 6 horas siguientes a crear la cita.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comprobante','compFecha'])
+        && request.resource.data.comprobante is string && request.resource.data.comprobante.matches('^data:image/.*')
+        && request.resource.data.comprobante.size() < 950000
+        && request.resource.data.compFecha is number
+        && request.time < resource.data.creada + duration.value(6, 'h');
       allow update: if esAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comprobante','compFecha'])
         && request.resource.data.comprobante is string && request.resource.data.comprobante.size() < 950000
