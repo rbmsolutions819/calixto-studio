@@ -1471,7 +1471,11 @@ let ESPACIOS = {};  // { "YYYY-MM-DD": [minutos de inicio] } horas fijas que la 
 // Horas que Mariana pasó para diciembre 2026 (si las cambia en el panel, manda lo del panel).
 const ESPACIOS_BASE = {"2026-11-30":[540,780,1020,1140],"2026-12-01":[600,780,900,1020,1170],"2026-12-02":[600,780,930,1050,1170],"2026-12-03":[540,720,900,1080,1200],"2026-12-04":[540,720,840,1020,1140],"2026-12-05":[480,600,720],"2026-12-06":[540,660,780],"2026-12-07":[660,840,1020,1200],"2026-12-08":[480,660,780,960,1080],"2026-12-09":[480,660,900,1020,1140],"2026-12-10":[540,720,900,1080,1200],"2026-12-11":[480,660,900,1020,1140],"2026-12-12":[480,600,750],"2026-12-13":[540,660],"2026-12-14":[660,840,1020,1200],"2026-12-15":[480,660,900,1020,1140],"2026-12-16":[540,720,900,1080,1200],"2026-12-17":[540,720,900,1080,1200],"2026-12-18":[480,660,780,960],"2026-12-19":[480,600,720],"2026-12-20":[540,660],"2026-12-21":[540,720,900,1080,1200],"2026-12-22":[480,600,780,900,1020,1140],"2026-12-23":[540,840,960,1080],"2026-12-24":[480,600,720],"2026-12-26":[540,660,780],"2026-12-28":[600,840,1020,1200],"2026-12-29":[540,720,900,1020,1200],"2026-12-30":[600,780,900,1080,1200],"2026-12-31":[480,630,750]};
 const CERRADOS_BASE = ["2026-12-25", "2026-12-27"];
-const espaciosDe = f => { const l = f in ESPACIOS ? ESPACIOS[f] : ESPACIOS_BASE[f]; return Array.isArray(l) && l.length ? [...l].sort((a, b) => a - b) : null; };
+// Horas fijas de cada semana desde enero de 2027, en minutos (0 = domingo ... 6 = sábado). Si Mariana cambia un día en el panel, manda lo del panel.
+const HORAS_SEMANA_DESDE = "2027-01-01";
+const HORAS_SEMANA = {"1":[600,780,960,1080],"2":[540,720,900,1020,1140],"3":[600,780,960,1080],"4":[540,720,900,1020,1140],"5":[600,780,960,1080],"6":[600,720]};
+const horasSemana = f => f >= HORAS_SEMANA_DESDE ? HORAS_SEMANA[deIso(f).getUTCDay()] : undefined;
+const espaciosDe = f => { const p = ESPACIOS[f], l = Array.isArray(p) && p.length ? p : f in ESPACIOS ? horasSemana(f) : ESPACIOS_BASE[f] || horasSemana(f); return Array.isArray(l) && l.length ? [...l].sort((a, b) => a - b) : null; };
 const turnosDe = f => cierreDe(f) ? [] : espaciosDe(f) ? [[espaciosDe(f)[0], Math.min(1440, espaciosDe(f).at(-1) + 30)]] : restarHoras(turnosBase(f), f);
 const turnosBase = f => (HORARIO.find(h => h.dias.includes(deIso(f).getUTCDay())) || { turnos: [] }).turnos.map(t => [aMin(t[0]), aMin(t[1])]);
 const durTxt = d => d < 60 ? `${d} min` : d % 60 ? `${Math.floor(d / 60)} h ${d % 60} min` : d === 60 ? "1 hora" : `${d / 60} horas`;
@@ -2319,7 +2323,7 @@ function pintarEspacios(f){
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${esp.map(m => `<span class="chip" style="display:inline-flex;align-items:center;gap:6px;${ocupada(m) ? "background:#f3ead8" : ""}">${h12m(m)}${ocupada(m) ? " · ocupada" : ""}<button type="button" data-esp-quitar="${m}" aria-label="Quitar ${h12m(m)}" style="border:0;background:none;font-size:18px;line-height:1;color:#a3443a;cursor:pointer;padding:0 2px">×</button></span>`).join("")}</div>`
       : `<p class="conf-nota" style="margin-bottom:10px">Este día usa el horario normal (cualquier hora libre, cada 30 minutos). Si agregas horas aquí, las clientas solo podrán agendar a esas horas.</p>`}
     <div style="display:flex;gap:8px;align-items:center"><input type="time" id="esp-hora" step="1800" value="09:00" style="flex:1;min-width:0;padding:10px 12px;border:1px solid #e3d6bd;border-radius:12px;font:inherit;font-size:16px"><button class="btn btn-oro" type="button" data-esp-agregar style="padding:10px 16px">Agregar hora</button></div>
-    ${esp ? `<button class="chip" type="button" data-esp-normal style="margin-top:10px">Volver al horario normal</button>` : ""}
+    ${esp && (!horasSemana(f) || (ESPACIOS[f] || []).length) ? `<button class="chip" type="button" data-esp-normal style="margin-top:10px">${horasSemana(f) ? "Volver a las horas de siempre" : "Volver al horario normal"}</button>` : ""}
   </section>
   <section class="cie-form" style="margin:16px 0">
     <h4 style="font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:4px">¿Cierras antes o abres más tarde este día?</h4>
@@ -2748,7 +2752,7 @@ $("#nicole").addEventListener("click", async e => {
     else if (b.hasAttribute("data-esp-normal")) l = [];
     else { const v = $("#esp-hora").value; if (!/^\d{2}:\d{2}$/.test(v)) return; const m = aMin(v); if (m % 30) { toast("La hora tiene que ser en punto o y media."); return; } if (!l.includes(m)) l = [...l, m].sort((a, c) => a - c); }
     b.disabled = true;
-    try { await Reservas.guardarEspacios(f, l); ESPACIOS[f] = l; pintarNicole(); toast(l.length ? "Horas del día actualizadas" : "Este día vuelve al horario normal"); }
+    try { await Reservas.guardarEspacios(f, l); ESPACIOS[f] = l; pintarNicole(); toast(l.length ? "Horas del día actualizadas" : horasSemana(f) ? "Este día vuelve a las horas de siempre. Para no atender ese día, ciérralo en Cierres." : "Este día vuelve al horario normal"); }
     catch { b.disabled = false; toast("No se pudo guardar. Revisa tu conexión."); }
     return;
   }
